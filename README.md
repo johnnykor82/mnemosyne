@@ -44,9 +44,13 @@ git clone https://github.com/johnnykor82/mnemosyne.git \
   ~/.hermes/plugins/mnemosyne
 cd ~/.hermes/plugins/mnemosyne
 ./install.sh
+hermes plugins install honcho --yes-deps --no-enable
+hermes plugins install hindsight --yes-deps --no-enable
+hermes plugins enable honcho
+hermes plugins enable hindsight
 ```
 
-The installer detects your Hermes venv (default `~/.hermes/hermes-agent/venv`, override with `HERMES_VENV=...`), installs the two Python dependencies (`honcho-ai`, `hindsight-client>=0.4.22`), and verifies they import cleanly.
+On Hermes 0.21.6+, Honcho and Hindsight are separate catalog plugins. Mnemosyne loads both through Hermes' memory-provider loader; the SDK packages installed by `install.sh` alone do not provide them. The commands above install and enable the inner plugins without changing `memory.provider`.
 
 The plugin lives in `$HERMES_HOME/plugins/mnemosyne/` (default `~/.hermes/plugins/mnemosyne/`) and survives `git pull` of `hermes-agent` itself — it's a user-installed addon, not a core component.
 
