@@ -134,16 +134,16 @@ def _cmd_status() -> int:
 
     # Inner provider availability
     try:
-        from plugins.memory.honcho import HonchoMemoryProvider
-        h = HonchoMemoryProvider()
-        print(f"  Honcho:     available={h.is_available()}")
+        from plugins.memory import load_memory_provider
+        h = load_memory_provider("honcho", register_skills=False)
+        print(f"  Honcho:     available={bool(h and h.is_available())}")
     except Exception as e:
         print(f"  Honcho:     load failed: {e}")
 
     try:
-        from plugins.memory.hindsight import HindsightMemoryProvider
-        i = HindsightMemoryProvider()
-        print(f"  Hindsight:  available={i.is_available()}")
+        from plugins.memory import load_memory_provider
+        i = load_memory_provider("hindsight", register_skills=False)
+        print(f"  Hindsight:  available={bool(i and i.is_available())}")
     except Exception as e:
         print(f"  Hindsight:  load failed: {e}")
 
@@ -369,12 +369,12 @@ def _cmd_honcho_quiet() -> int:
 
 def _make_hindsight():
     try:
-        from plugins.memory.hindsight import HindsightMemoryProvider
+        from plugins.memory import load_memory_provider
+        p = load_memory_provider("hindsight", register_skills=False)
     except Exception as exc:
-        print(f"Hindsight plugin import failed: {exc}", file=sys.stderr)
+        print(f"Hindsight plugin load failed: {exc}", file=sys.stderr)
         return None
-    p = HindsightMemoryProvider()
-    if not p.is_available():
+    if not p or not p.is_available():
         print("Hindsight reports is_available()=False. "
               "Run `hermes memory setup` and pick hindsight.", file=sys.stderr)
         return None

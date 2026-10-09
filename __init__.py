@@ -358,15 +358,15 @@ class MnemosyneMemoryProvider(MemoryProvider):
                 _o.environ[k] = str(value)
 
     def _load_inner_providers(self) -> None:
+        from plugins.memory import load_memory_provider
+
         try:
-            from plugins.memory.honcho import HonchoMemoryProvider
-            self._honcho = HonchoMemoryProvider()
+            self._honcho = load_memory_provider("honcho", register_skills=False)
         except Exception as exc:
             logger.warning("mnemosyne: failed to load Honcho inner provider: %s", exc)
 
         try:
-            from plugins.memory.hindsight import HindsightMemoryProvider
-            self._hindsight = HindsightMemoryProvider()
+            self._hindsight = load_memory_provider("hindsight", register_skills=False)
         except Exception as exc:
             logger.warning("mnemosyne: failed to load Hindsight inner provider: %s", exc)
 
