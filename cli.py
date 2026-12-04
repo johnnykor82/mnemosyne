@@ -148,10 +148,10 @@ def _cmd_status() -> int:
         print(f"  Hindsight:  load failed: {e}")
 
     # Local artefacts
-    fact_db = config.plugin_dir() / "fact_store.db"
+    fact_db = config.data_dir() / "fact_store.db"
     anchor = _anchor_path()
-    rec_cur = config.plugin_dir() / "recovery_cursor.json"
-    imp_cur = config.plugin_dir() / "import_cursor.json"
+    rec_cur = config.data_dir() / "recovery_cursor.json"
+    imp_cur = config.data_dir() / "import_cursor.json"
     print(f"  fact_store.db:       {'present' if fact_db.exists() else 'missing'}")
     print(f"  anchor_card.md:      {'present' if anchor.exists() else 'missing'}")
     print(f"  recovery_cursor:     {'present' if rec_cur.exists() else 'missing'}")

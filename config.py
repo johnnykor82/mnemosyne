@@ -183,6 +183,19 @@ def plugin_dir() -> Path:
     return _hermes_home() / "plugins" / "mnemosyne"
 
 
+def data_dir() -> Path:
+    """Runtime state (fact store, audit log, cursors) lives OUTSIDE the plugin tree.
+
+    Hermes hashes the whole tree of a build-system plugin to stamp its venv, so a
+    SQLite file written on every memory turn would invalidate that stamp and rebuild
+    a ~775 MB generation per turn. Override with MNEMOSYNE_DATA_DIR.
+    """
+    override = os.environ.get("MNEMOSYNE_DATA_DIR")
+    if override:
+        return Path(override)
+    return _hermes_home() / "mnemosyne"
+
+
 def config_path() -> Path:
     return plugin_dir() / "config.json"
 

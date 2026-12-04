@@ -90,7 +90,7 @@ class FactStore:
     """
 
     def __init__(self, db_path: Optional[Path] = None) -> None:
-        self._db_path = db_path or (config.plugin_dir() / "fact_store.db")
+        self._db_path = db_path or (config.data_dir() / "fact_store.db")
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._init_schema()

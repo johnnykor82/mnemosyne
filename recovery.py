@@ -46,7 +46,7 @@ def _sessions_dir() -> Path:
 
 def _cursor_path() -> Path:
     fn = config.get("recovery", "cursor_filename", default="recovery_cursor.json")
-    return config.plugin_dir() / fn
+    return config.data_dir() / fn
 
 
 def _filename_to_iso_date(filename: str) -> Optional[str]:

@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 
 def _audit_log_path() -> Path:
-    return config.plugin_dir() / "forgotten.jsonl"
+    return config.data_dir() / "forgotten.jsonl"
 
 
 def _append_audit(entry: Dict[str, Any]) -> None:

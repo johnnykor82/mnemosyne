@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 def _import_cursor_path() -> Path:
-    return config.plugin_dir() / "import_cursor.json"
+    return config.data_dir() / "import_cursor.json"
 
 
 def _load_import_cursor() -> Dict[str, Any]:
