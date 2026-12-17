@@ -1,5 +1,5 @@
 name: mnemosyne
-version: 0.1.0
+version: 0.1.1
 description: "Mnemosyne — composite memory plugin combining Honcho (user model) and Hindsight (facts) with date tagging, repetition counting, conflict detection, recovery, and explicit forgetting."
 author: "johnnykor82 <johnnykor@gmail.com>"
 

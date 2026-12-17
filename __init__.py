@@ -252,7 +252,7 @@ _REFLECT_SCHEMA = {
 # Maps curated tool names → (inner_provider_attr, inner_tool_name).
 _TOOL_DISPATCH = {
     "memory_profile":   ("honcho",    "honcho_profile"),
-    "memory_reasoning": ("honcho",    "honcho_reasoning"),
+    "memory_reasoning": ("honcho",    "honcho_chat"),  # honcho >= 1.3: reasoning-путь переехал в honcho_chat (query + reasoning_level)
     "memory_conclude":  ("honcho",    "honcho_conclude"),
     "memory_recall":    ("hindsight", "hindsight_recall"),
     "memory_reflect":   ("hindsight", "hindsight_reflect"),
