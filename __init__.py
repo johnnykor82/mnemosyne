@@ -183,7 +183,12 @@ _REASONING_SCHEMA = {
         "properties": {
             "query": {
                 "type": "string",
-                "description": "Natural-language question about the user as a person.",
+                "description": "Natural-language question about the user as a person. "
+                               "The tool reasons agentially and may run many search steps, "
+                               "so for research-style questions state an explicit search "
+                               "budget in the query (e.g., 'use at most 3 search tools, "
+                               "then answer with what you found') — it converges instead of "
+                               "digging until timeout.",
             },
             "reasoning_level": {
                 "type": "string",
@@ -479,7 +484,10 @@ class MnemosyneMemoryProvider(MemoryProvider):
             "- `memory_profile(card?)`       — read or update the user's "
             "profile card (stable preferences, role, communication style).\n"
             "- `memory_reasoning(query)`     — questions about the user "
-            "**as a person** (style, habits). Slow — use sparingly.\n"
+            "**as a person** (style, habits). Slow — use sparingly. Agentic "
+            "search: for research-style queries give an explicit step budget "
+            "in the query (e.g., 'use at most 3 searches, then answer') so "
+            "it doesn't dig until timeout.\n"
             "- `memory_conclude(conclusion)` — record a stable fact about "
             "the user.\n"
             "- `memory_forget(query)`        — TWO STEPS. First call with "
