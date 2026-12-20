@@ -203,13 +203,16 @@ _REASONING_SCHEMA = {
 _CONCLUDE_SCHEMA = {
     "name": "memory_conclude",
     "description": (
-        "Record a stable user-related conclusion (preference, habit, style). "
-        "NOT for technical facts or events — those go through memory_recall."
+        "Record a stable user-related conclusion — a durable preference, habit, or style lesson "
+        "about the owner (e.g. after the owner corrects or confirms something repeatedly). "
+        "Lands in Honcho conclusions: unlimited size, profile-card update is async, and "
+        "memory_forget does NOT remove them — write only meaningful, lasting conclusions. "
+        "NOT for technical facts or events — those are retained automatically; find them via memory_recall."
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "conclusion": {"type": "string", "description": "The conclusion to persist."},
+            "conclusion": {"type": "string", "description": "One self-contained stable conclusion about the owner (preference/habit/style). No technical facts."},
         },
         "required": ["conclusion"],
     },
