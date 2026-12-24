@@ -75,6 +75,7 @@ for _sub in ("config", "conflict", "fact_store", "forget", "recovery", "importer
             "mnemosyne: failed to load submodule %s: %s", _sub, _exc
         )
 
+import inspect
 import json
 import logging
 import threading
@@ -504,7 +505,15 @@ class MnemosyneMemoryProvider(MemoryProvider):
     # Prefetch (plan item 6/7 fusion: anchor → peer card → Hindsight recall)
     # ------------------------------------------------------------------
 
-    def prefetch(self, query: str, *, session_id: str = "") -> str:
+    def prefetch(self, query: str, *, session_id: str = "",
+                 skip_auto_recall: bool = False) -> str:
+        # C10-C: a proved trusted-voice turn with the skip explicitly enabled makes NO
+        # automatic recall — zero subfetches (anchor / Honcho peer card / Hindsight),
+        # zero waits, nothing injected. The host manager gate normally omits this call
+        # entirely; the keyword is honoured here too so any direct caller gets the same
+        # zero. Only literal True skips; every other value stays legacy.
+        if skip_auto_recall is True:
+            return ""
         max_total = int(config.get("prefetch", "max_total_tokens", default=4500))
         anchor_budget = int(config.get("prefetch", "anchor_token_budget", default=200))
         peer_card_budget = int(config.get("prefetch", "honcho_card_token_budget", default=200))
@@ -559,7 +568,12 @@ class MnemosyneMemoryProvider(MemoryProvider):
         self._last_prefetch = capped
         return capped
 
-    def queue_prefetch(self, query: str, *, session_id: str = "") -> None:
+    def queue_prefetch(self, query: str, *, session_id: str = "",
+                       skip_auto_recall: bool = False) -> None:
+        # C10-C: a skipped turn queues nothing speculative for the inner providers
+        # (outgoing speculative queue = zero). Only literal True skips.
+        if skip_auto_recall is True:
+            return
         if self._honcho:
             try:
                 self._honcho.queue_prefetch(query, session_id=session_id)
@@ -822,7 +836,8 @@ class MnemosyneMemoryProvider(MemoryProvider):
     # Write path (plan items 1, 2, 3, 10)
     # ------------------------------------------------------------------
 
-    def sync_turn(self, user_content: str, assistant_content: str, *, session_id: str = "") -> None:
+    def sync_turn(self, user_content: str, assistant_content: str, *,
+                  session_id: str = "", injected_recall: Optional[str] = None) -> None:
         # Bump fact_store on user turn (cheap, exact-key dedup only).
         if self._fact_store and user_content.strip():
             try:
@@ -835,7 +850,11 @@ class MnemosyneMemoryProvider(MemoryProvider):
         # so Hindsight's extractor can't re-mint paraphrases of facts it
         # just gave us. user_content is left untouched — that's the only
         # actual new information in the turn.
-        cleaned_assistant = self._strip_prefetched(assistant_content)
+        # C10-C: with the host's per-admission confirmation (``injected_recall``) the
+        # strip is bound to the recall the host ACTUALLY injected for this turn —
+        # "" (a skipped or timed-out recall injected nothing) keeps every paragraph.
+        cleaned_assistant = self._strip_prefetched(
+            assistant_content, injected_recall=injected_recall)
 
         futures = []
         if self._honcho:
@@ -858,7 +877,8 @@ class MnemosyneMemoryProvider(MemoryProvider):
     _SHINGLE_HIT_RATIO = 0.5 # fraction of a paragraph's shingles that must
                              # be in the prefetch to qualify for stripping
 
-    def _strip_prefetched(self, assistant_content: str) -> str:
+    def _strip_prefetched(self, assistant_content: str, *,
+                          injected_recall: Optional[str] = None) -> str:
         """Drop paragraphs from `assistant_content` that mostly repeat
         text we just put into the prompt via prefetch.
 
@@ -871,13 +891,21 @@ class MnemosyneMemoryProvider(MemoryProvider):
         Approach: word-shingles, paragraph granularity. If a paragraph's
         shingle hit rate against the prefetch is high, drop it. Conservative
         thresholds: short paragraphs (<8 words) untouched, partial
-        paraphrases survive."""
-        if not assistant_content or not self._last_prefetch:
+        paraphrases survive.
+
+        C10-C strip source: the host-confirmed recall actually injected for
+        this admitted turn (``injected_recall``; "" = nothing injected ->
+        paragraphs kept whole), so a skipped voice retain, a timed-out
+        prefetch or a late-completed candidate can never strip retained
+        paragraphs. ``None`` — an older host that forwards no confirmation —
+        falls back to the legacy ``_last_prefetch`` candidate."""
+        source = injected_recall if injected_recall is not None else self._last_prefetch
+        if not assistant_content or not source:
             return assistant_content
         if not bool(config.get("prefetch", "strip_from_extraction", default=True)):
             return assistant_content
 
-        prefetch_shingles = self._build_shingles(self._last_prefetch)
+        prefetch_shingles = self._build_shingles(source)
         if not prefetch_shingles:
             return assistant_content
 
@@ -1117,10 +1145,21 @@ class MnemosyneMemoryProvider(MemoryProvider):
     # Other ABC hooks (fan-out)
     # ------------------------------------------------------------------
 
-    def on_turn_start(self, turn_number: int, message: str, **kwargs) -> None:
+    def on_turn_start(self, turn_number: int, message: str, *,
+                      skip_auto_recall: bool = False, **kwargs) -> None:
+        # C10-C: the host's trusted per-admission auto-recall skip (proved voice turn +
+        # explicit enable). The tick still reaches BOTH inner providers — lifecycle and
+        # metadata (cadence/author/generation/model) are never dropped. The skip keyword
+        # is forwarded ONLY to an inner Honcho that explicitly declares it (the C10-D
+        # receiving seam) and only when literally True; an older Honcho stays on its
+        # legacy path. Hindsight ships no on_turn_start hook — its automatic work exists
+        # only inside the prefetch/queue fan-out above, which the host gate already
+        # omits for a skipped turn.
         if self._honcho:
             try:
-                self._honcho.on_turn_start(turn_number, message, **kwargs)
+                self._honcho.on_turn_start(
+                    turn_number, message,
+                    **self._inner_turn_start_kwargs(self._honcho, skip_auto_recall, kwargs))
             except Exception:
                 pass
         if self._hindsight:
@@ -1128,6 +1167,23 @@ class MnemosyneMemoryProvider(MemoryProvider):
                 self._hindsight.on_turn_start(turn_number, message, **kwargs)
             except Exception:
                 pass
+
+    @staticmethod
+    def _inner_turn_start_kwargs(provider: Any, skip_auto_recall: bool,
+                                 kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """The kwargs an inner provider's ``on_turn_start`` accepts. The trusted skip
+        keyword rides only for an explicit ``skip_auto_recall`` declaration and only when
+        literally True — a bare ``**kwargs`` inner (an older Honcho) never sees it."""
+        try:
+            params = inspect.signature(provider.on_turn_start).parameters
+        except (TypeError, ValueError):
+            return dict(kwargs)
+        has_var_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD
+                             for p in params.values())
+        accepted = kwargs if has_var_kwargs else {k: v for k, v in kwargs.items() if k in params}
+        if skip_auto_recall is True and "skip_auto_recall" in params:
+            accepted = {**accepted, "skip_auto_recall": True}
+        return accepted
 
     def on_session_end(self, messages: List[Dict[str, Any]]) -> None:
         if self._honcho:
