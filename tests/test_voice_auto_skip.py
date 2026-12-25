@@ -10,6 +10,8 @@ legacy text golden). Synthetic fakes only — no Honcho/Hindsight SDK, no networ
 provider, no background jobs.
 """
 
+import copy
+
 from conftest import make_provider, mnemosyne
 
 _SENTINEL = object()
@@ -254,3 +256,87 @@ def test_sync_and_retain_fan_out_to_both_inners_on_every_turn():
     provider.sync_turn("u", "a", session_id="s")
     assert provider._honcho.synced == [("u", "a")]
     assert provider._hindsight.synced == [("u", "a")]
+
+
+# ── REQ-05-52 AC mapping (C10-C): AC-05-52a..d ──────────────────────────────
+
+
+def test_voice_skip_never_injects_a_cached_text_speculative_result():
+    """AC-05-52a: a voice turn never injects a previously queued/cached speculative
+    result of a TEXT turn — the skipped prefetch returns nothing even when a cache
+    exists, and nothing new is queued for a later inject."""
+    provider = _provider()
+    provider._hindsight._handle_response = f'{{"result": "{_FACT}"}}'
+    cached = provider.prefetch("typed ask")  # TEXT turn caches a speculative result
+    assert cached and provider._last_prefetch == cached
+    # Voice turn with the proved skip: zero inject — the cached TEXT result is not served.
+    assert provider.prefetch("spoken ask", skip_auto_recall=True) == ""
+    # And no speculative work is queued that a later voice turn could inject.
+    provider.queue_prefetch("spoken ask", skip_auto_recall=True)
+    assert provider._honcho.queued == [] and provider._hindsight.queued == []
+
+
+def test_hindsight_auto_recall_false_alone_does_not_close_mnemosyne_calls():
+    """AC-05-52b: ``auto_recall=False`` on the underlying Hindsight is NOT sufficient —
+    Mnemosyne itself calls ``hindsight_recall`` inside its prefetch fan-out regardless
+    of the inner provider's own auto settings. The voice gate closes Mnemosyne's OWN
+    calls through its own ``skip_auto_recall`` keyword, independent of any Hindsight-
+    internal toggle."""
+    # Without the Mnemosyne gate: even with an inner auto_recall=False, the default
+    # prefetch still calls the Hindsight recall (Mnemosyne initiates it itself).
+    plain = _provider()
+    plain._hindsight._handle_response = '{"result": "the deploy fact"}'
+    plain._hindsight.auto_recall = False
+    result = plain.prefetch("q")
+    assert [name for name, _ in plain._hindsight.tool_calls] == ["hindsight_recall"]
+    assert result  # the Mnemosyne automatic path ran despite the inner toggle
+    # With the Mnemosyne gate: the calls are closed at the Mnemosyne level itself.
+    gated = _provider()
+    gated._hindsight._handle_response = '{"result": "the deploy fact"}'
+    gated._hindsight.auto_recall = False
+    assert gated.prefetch("q", skip_auto_recall=True) == ""
+    assert gated._hindsight.tool_calls == []
+
+
+def test_ingest_retain_works_in_both_text_and_voice_turns():
+    """AC-05-52c: text prefetch path stays intact while voice is gated away, and the
+    ingestion/retain (sync_turn fan-out to both inners) works in BOTH turn types; a
+    following text prefetch is unaffected by the preceding voice skip."""
+    provider = _provider()
+    provider._hindsight._handle_response = '{"result": "the deploy fact"}'
+    # TEXT turn: prefetch runs, sync/retain fans out to both inners.
+    injected = provider.prefetch("typed ask")
+    assert injected
+    provider.sync_turn("typed ask", "typed answer", injected_recall=injected)
+    assert provider._honcho.synced == [("typed ask", "typed answer")]
+    assert provider._hindsight.synced == [("typed ask", "typed answer")]
+    # VOICE turn: every automatic path gated (tick keyword, no queue, no prefetch)…
+    provider.on_turn_start(2, "spoken ask", skip_auto_recall=True, model="m")
+    provider.queue_prefetch("spoken ask", skip_auto_recall=True)
+    # …yet ingestion/retain still fans out to both inners.
+    provider.sync_turn("spoken ask", "spoken answer", injected_recall="")
+    assert provider._honcho.synced[-1] == ("spoken ask", "spoken answer")
+    assert provider._hindsight.synced[-1] == ("spoken ask", "spoken answer")
+    # A text prefetch after the voice skip is untouched (voice gated != text gated).
+    injected2 = provider.prefetch("typed ask again")
+    assert injected2 and provider._last_prefetch == injected2
+
+
+def test_voice_skip_path_leaves_global_timeouts_unchanged():
+    """AC-05-52d: the global 8/12s timeouts are not touched by the voice path. In this
+    copy the global prefetch wait is ``prefetch.parallel_timeout_s`` (default 12.0);
+    the 8s cap lives on the host side. A full voice-skip sequence must leave every
+    timeout config untouched and must return before any timeout machinery runs."""
+    cfg = mnemosyne.config
+    timeouts_before = copy.deepcopy(cfg._DEFAULTS["timeouts"])
+    prefetch_before = copy.deepcopy(cfg._DEFAULTS["prefetch"])
+    provider = _provider()
+    provider.on_turn_start(1, "spoken ask", skip_auto_recall=True, model="m")
+    assert provider.prefetch("q", skip_auto_recall=True) == ""
+    provider.queue_prefetch("q", skip_auto_recall=True)
+    provider.sync_turn("spoken ask", "answer", injected_recall="")
+    # The per-branch default is still 12s, and neither the timeouts nor the prefetch
+    # defaults were rewritten by the gated path.
+    assert cfg.get("prefetch", "parallel_timeout_s", default=12.0) == 12.0
+    assert cfg._DEFAULTS["timeouts"] == timeouts_before
+    assert cfg._DEFAULTS["prefetch"] == prefetch_before
